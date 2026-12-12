@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { Globe, Mail, Phone } from 'lucide-react';
 import { COMPANY, POSTS, PRODUCTS, TEAM_MEMBERS } from '../data/content';
-import { fetchPublicProducts, fetchPublicTeam, PublicProduct, PublicTeamMember } from '../lib/api';
+import { API_ENDPOINTS, fetchPublicProducts, fetchPublicTeam, PublicProduct, PublicTeamMember } from '../lib/api';
 import { href } from '../lib/hooks';
 import { Form, FORMS } from '../components/Forms';
 import { Icon, Reveal } from '../components/ui';
@@ -634,7 +634,7 @@ export function Posts() {
   const [allPosts, setAllPosts] = useState(POSTS);
 
   useEffect(() => {
-    fetch('/api/v1/news')
+    fetch(API_ENDPOINTS.news)
       .then((r) => r.json())
       .then((data) => {
         if (data.news && Array.isArray(data.news)) {
@@ -670,7 +670,7 @@ export function PostDetail({ id }: { id: string }) {
 
   useEffect(() => {
     if (!post) {
-      fetch('/api/v1/news')
+      fetch(API_ENDPOINTS.news)
         .then((r) => r.json())
         .then((data) => {
           if (data.news) {
