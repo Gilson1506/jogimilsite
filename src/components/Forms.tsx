@@ -1,5 +1,4 @@
 import { FormEvent, useId, useState } from 'react';
-import { wa } from '../data/content';
 import { href } from '../lib/hooks';
 import { submitToMicroservice } from '../lib/api';
 import { Icon } from './ui';
@@ -28,6 +27,7 @@ export function Form({ def }: { def: FormDef }) {
   const [sending, setSending] = useState(false);
   const [done, setDone] = useState(false);
   const [serverMsg, setServerMsg] = useState('');
+  const [submitErr, setSubmitErr] = useState('');
 
   const validate = () => {
     const e: Record<string, string> = {};
@@ -52,6 +52,7 @@ export function Form({ def }: { def: FormDef }) {
     }
 
     setSending(true);
+    setSubmitErr('');
 
     const payloadData = { ...vals };
     if (file) payloadData.anexo = file;
@@ -64,22 +65,18 @@ export function Form({ def }: { def: FormDef }) {
         source: window.location.href,
       });
 
-      setServerMsg(json.message || 'Mensagem enviada com sucesso para o email da JOGIMIL.');
+      setServerMsg(json.message || 'Mensagem enviada com sucesso para a equipa da JOGIMIL.');
       setDone(true);
-    } catch {
-      // Se a API retornar erro, fallback suave para WhatsApp
-      const lines = def.fields.map((f) => `${f.label}: ${(vals[f.name] || '-').trim()}`);
-      if (file) lines.push(`Anexo: ${file}`);
-      window.open(wa(`*${def.title}*\n${lines.join('\n')}\n\nAceito a política de privacidade.`), '_blank', 'noopener');
-      setDone(true);
+    } catch (err) {
+      const message =
+        err instanceof Error && err.message
+          ? err.message
+          : 'Não foi possível enviar a sua mensagem neste momento. Por favor, tente novamente.';
+      setSubmitErr(message);
     } finally {
       setSending(false);
     }
   };
-
-  const linesWhatsApp = def.fields.map((f) => `${f.label}: ${(vals[f.name] || '-').trim()}`);
-  if (file) linesWhatsApp.push(`Anexo: ${file}`);
-  const waUrl = wa(`*${def.title}*\n${linesWhatsApp.join('\n')}\n\nAceito a política de privacidade.`);
 
   if (done)
     return (
@@ -89,18 +86,10 @@ export function Form({ def }: { def: FormDef }) {
         </span>
         <h3 className="mt-4 font-display text-2xl font-bold">Mensagem enviada com sucesso</h3>
         <p className="mt-2 text-sm leading-relaxed text-muted">
-          {serverMsg || 'Recebemos o seu pedido por email. A nossa equipa técnica entrará em contacto muito brevemente.'}
+          {serverMsg || 'Recebemos o seu pedido. A nossa equipa técnica entrará em contacto muito brevemente.'}
         </p>
 
         <div className="mt-8 flex flex-wrap items-center gap-3">
-          <a
-            href={waUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="btn btn-ghost rounded-none text-sm inline-flex items-center gap-2"
-          >
-            <Icon n="wa" /> Abrir também no WhatsApp
-          </a>
           <button
             className="btn btn-primary rounded-none text-sm"
             onClick={() => {
@@ -109,6 +98,7 @@ export function Form({ def }: { def: FormDef }) {
               setConsent(false);
               setFile('');
               setServerMsg('');
+              setSubmitErr('');
             }}
           >
             Fazer outro pedido
@@ -218,6 +208,12 @@ export function Form({ def }: { def: FormDef }) {
           </p>
         )}
       </div>
+
+      {submitErr && (
+        <div role="alert" className="border border-rose-500/40 bg-rose-500/10 px-4 py-3 text-xs font-medium text-rose-500">
+          {submitErr}
+        </div>
+      )}
 
       <div className="pt-2">
         <button
