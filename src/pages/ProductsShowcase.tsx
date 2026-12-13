@@ -17,6 +17,7 @@ type VitrineProduct = {
   image: string;
   gallery: string[];
   pdfUrl?: string;
+  websiteUrl?: string;
   starterPriceValue: string;
   starterPeriod: string;
 };
@@ -34,6 +35,7 @@ function toVitrineList(dynamic: PublicProduct[]): VitrineProduct[] {
     image: p.image,
     gallery: p.gallery && p.gallery.length > 0 ? p.gallery : [p.image],
     pdfUrl: p.pdfUrl,
+    websiteUrl: p.websiteUrl,
     starterPriceValue: p.starterPriceValue || p.priceStarting || 'Sob consulta',
     starterPeriod: p.starterPeriod || '/mês',
   }));
@@ -189,13 +191,24 @@ function TiltShowcaseStage({
           </div>
 
           <div className="flex flex-wrap items-center gap-3 pt-1">
+            {(product.websiteUrl || product.slug === 'soba-gest') && (
+              <a
+                href={product.websiteUrl || 'https://sobagest.it.ao'}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="btn btn-primary text-xs sm:text-sm"
+              >
+                Aceder ao SOBA GEST <Icon n="arrow" className="h-3.5 w-3.5" />
+              </a>
+            )}
+
             <a
               href={`https://wa.me/${COMPANY.phoneRaw}?text=${encodeURIComponent(
                 `Olá JOGIMIL! Gostaria de solicitar informações sobre o ${product.name}.`
               )}`}
               target="_blank"
               rel="noopener noreferrer"
-              className="btn btn-primary text-xs sm:text-sm"
+              className={`btn ${(product.websiteUrl || product.slug === 'soba-gest') ? 'btn-ghost' : 'btn-primary'} text-xs sm:text-sm`}
             >
               <Icon n="wa" className="h-4 w-4" /> Solicitar Info
             </a>

@@ -238,13 +238,24 @@ export function ProductDetail({ id }: { id: string }) {
             </p>
           </div>
 
-          {/* Botões: Solicitar Info e Download PDF */}
+          {/* Botões: Aceder à Plataforma, Solicitar Info e Download PDF */}
           <div className="flex flex-wrap gap-3 pt-2">
+            {(p.websiteUrl || p.slug === 'soba-gest') && (
+              <a
+                href={p.websiteUrl || 'https://sobagest.it.ao'}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="btn btn-primary inline-flex items-center gap-2"
+              >
+                <Globe className="h-4 w-4" /> Aceder a {p.slug === 'soba-gest' ? 'sobagest.it.ao' : p.shortName || p.name} <Icon n="arrow" className="h-3.5 w-3.5" />
+              </a>
+            )}
+
             <a
               href={`https://wa.me/${COMPANY.phoneRaw}?text=${encodeURIComponent(`Olá JOGIMIL! Gostaria de solicitar informações sobre o ${p.name}.`)}`}
               target="_blank"
               rel="noopener noreferrer"
-              className="btn btn-primary inline-flex items-center gap-2"
+              className={`btn ${(p.websiteUrl || p.slug === 'soba-gest') ? 'btn-ghost border border-line hover:border-accent' : 'btn-primary'} inline-flex items-center gap-2`}
             >
               <Icon n="wa" className="h-4 w-4" /> Solicitar Informações
             </a>

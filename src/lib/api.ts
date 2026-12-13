@@ -16,6 +16,8 @@ export const API_ENDPOINTS = {
   news: `${API_BASE}/api/v1/news`,
   portfolio: `${API_BASE}/api/v1/portfolio`,
   products: `${API_BASE}/api/v1/products`,
+  livechatStatus: `${API_BASE}/api/v1/livechat/status`,
+  livechatMessages: `${API_BASE}/api/v1/livechat/messages`,
 };
 
 export interface PublicTeamMember {
@@ -69,6 +71,7 @@ export interface PublicProduct {
   image: string;
   gallery?: string[];
   pdfUrl?: string;
+  websiteUrl?: string;
   priceStarting: string;
   starterPriceValue: string;
   starterPeriod: string;

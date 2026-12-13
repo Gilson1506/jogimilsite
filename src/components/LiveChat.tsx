@@ -1,14 +1,27 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { MessageSquare } from 'lucide-react';
 import { COMPANY } from '../data/content';
-import { submitToMicroservice } from '../lib/api';
+import { API_ENDPOINTS } from '../lib/api';
 import { MascoteAgente } from './MascoteAgente';
 
 interface Message {
   id: string;
-  sender: 'bot' | 'user';
+  sender: 'bot' | 'agent' | 'user';
   text: string;
   time: string;
+}
+
+function getOrCreateChatSessionId(): string {
+  try {
+    let sid = sessionStorage.getItem('jm_livechat_session');
+    if (!sid) {
+      sid = `lc_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+      sessionStorage.setItem('jm_livechat_session', sid);
+    }
+    return sid;
+  } catch {
+    return `lc_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+  }
 }
 
 const QUICK_SUGGESTIONS = [
@@ -39,34 +52,17 @@ function playNotificationSound() {
   }
 }
 
-function getSmartReply(userText: string): string {
-  const t = userText.toLowerCase();
-  if (t.includes('orçamento') || t.includes('orcamento') || t.includes('preco') || t.includes('preço') || t.includes('custo') || t.includes('quanto custa')) {
-    return 'Os nossos orçamentos são personalizados de acordo com os requisitos técnicos da sua empresa (Web, Mobile, POS/ERP ou IA). Se pretender uma proposta formal, pode indicar o seu nome e email ou telefone.';
-  }
-  if (t.includes('saft') || t.includes('saf-t') || t.includes('fatura') || t.includes('faturação') || t.includes('pos') || t.includes('agt')) {
-    return 'O nosso software de faturação e POS cumpre 100% das normas fiscais da AGT para validação e extracção do SAF-T (AO). Funciona em nuvem e offline com postos de venda rápidos.';
-  }
-  if (t.includes('ia') || t.includes('inteligencia') || t.includes('inteligência') || t.includes('agente') || t.includes('automac') || t.includes('automação')) {
-    return 'No modelo AI-First, desenvolvemos agentes autónomos e automação de fluxos corporativos integrados aos seus sistemas, garantindo total privacidade e conformidade de dados.';
-  }
-  if (t.includes('contacto') || t.includes('telefone') || t.includes('morada') || t.includes('onde fica') || t.includes('localizacao') || t.includes('localização') || t.includes('horario') || t.includes('horário')) {
-    return `A nossa sede situa-se na Urbanização Nova Vida, Kilamba Kiaxi, Luanda. Estamos disponíveis pelo telefone ${COMPANY.phone} nos dias úteis das 08h às 17h.`;
-  }
-  if (t.includes('servico') || t.includes('serviço') || t.includes('web') || t.includes('app') || t.includes('mobile')) {
-    return 'Construímos soluções completas: plataformas web responsivas, aplicações mobile nativas (iOS e Android), sistemas desktop de retalho e integrações com o sistema bancário angolano.';
-  }
-  return 'A equipa técnica da JOGIMIL em Luanda registou a sua mensagem e responderá em breve. Pode também indicar o seu email profissional se desejar retorno formal por escrito.';
-}
-
 export function LiveChat() {
   const [open, setOpen] = useState(false);
   const [channelPickerOpen, setChannelPickerOpen] = useState(false);
   const [minimized, setMinimized] = useState(false);
   const [input, setInput] = useState('');
-  const [isTyping, setIsTyping] = useState(false);
+  const [sending, setSending] = useState(false);
   const [unreadCount, setUnreadCount] = useState(0);
   const [isFocused, setIsFocused] = useState(false);
+  const [hasOnlineOperator, setHasOnlineOperator] = useState<boolean | null>(null);
+  const [sessionId, setSessionId] = useState<string>(() => getOrCreateChatSessionId());
+  const [hasSentAny, setHasSentAny] = useState(false);
 
   const [messages, setMessages] = useState<Message[]>([
     {
@@ -79,13 +75,88 @@ export function LiveChat() {
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const knownRemoteIdsRef = useRef<Set<string>>(new Set());
 
   // Auto-scroll
   useEffect(() => {
     if (open && !minimized) {
       messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
     }
-  }, [messages, isTyping, open, minimized]);
+  }, [messages, sending, open, minimized]);
+
+  const syncMessagesFromServer = useCallback(
+    async (sid: string, silent = true) => {
+      try {
+        const res = await fetch(`${API_ENDPOINTS.livechatMessages}?sessionId=${encodeURIComponent(sid)}`);
+        if (!res.ok) return;
+        const json = await res.json();
+        if (typeof json.hasOnlineOperator === 'boolean') {
+          setHasOnlineOperator(json.hasOnlineOperator);
+        }
+        const remote = Array.isArray(json.messages) ? json.messages : [];
+        if (remote.length === 0) return;
+
+        let newAgentReplies = 0;
+        const mapped: Message[] = remote.map(
+          (m: { id: string; sender: 'user' | 'bot' | 'agent'; text: string; timestamp?: string }) => {
+            if (m.sender !== 'user' && !knownRemoteIdsRef.current.has(m.id)) {
+              newAgentReplies += 1;
+            }
+            knownRemoteIdsRef.current.add(m.id);
+            return {
+              id: m.id,
+              sender: m.sender === 'user' ? 'user' : m.sender === 'agent' ? 'agent' : 'bot',
+              text: m.text,
+              time: formatTime(m.timestamp ? new Date(m.timestamp) : new Date()),
+            };
+          }
+        );
+
+        setMessages([
+          {
+            id: 'welcome',
+            sender: 'bot',
+            text: 'Olá! Seja bem-vindo à JOGIMIL Tecnologias em Luanda.\n\nComo podemos apoiar o seu projeto de software ou consultoria?',
+            time: formatTime(new Date()),
+          },
+          ...mapped,
+        ]);
+
+        if (!silent && newAgentReplies > 0) {
+          playNotificationSound();
+          if (!open || minimized) {
+            setUnreadCount((prev) => prev + newAgentReplies);
+          }
+        }
+      } catch {
+        // ignore transient network errors
+      }
+    },
+    [open, minimized]
+  );
+
+  // Consultar estado de operadores online ao abrir
+  useEffect(() => {
+    if (!open) return;
+    fetch(API_ENDPOINTS.livechatStatus)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (d && typeof d.hasOnlineOperator === 'boolean') {
+          setHasOnlineOperator(d.hasOnlineOperator);
+        }
+      })
+      .catch(() => {});
+    syncMessagesFromServer(sessionId, true);
+  }, [open, sessionId, syncMessagesFromServer]);
+
+  // Polling em tempo real (3s) para receber respostas dos operadores do Admin
+  useEffect(() => {
+    if (!open && !hasSentAny) return;
+    const timer = setInterval(() => {
+      syncMessagesFromServer(sessionId, false);
+    }, 3000);
+    return () => clearInterval(timer);
+  }, [open, hasSentAny, sessionId, syncMessagesFromServer]);
 
   // Listener para abertura remota por outros componentes/botões
   useEffect(() => {
@@ -114,12 +185,13 @@ export function LiveChat() {
     }, 150);
   };
 
-  const handleSend = () => {
-    if (!input.trim()) return;
+  const handleSend = async () => {
+    if (!input.trim() || sending) return;
     const userText = input.trim();
+    const tempId = `local_${Date.now()}`;
 
     const userMsg: Message = {
-      id: Date.now().toString(),
+      id: tempId,
       sender: 'user',
       text: userText,
       time: formatTime(new Date()),
@@ -127,37 +199,57 @@ export function LiveChat() {
 
     setMessages((prev) => [...prev, userMsg]);
     setInput('');
-    setIsTyping(true);
+    setSending(true);
+    setHasSentAny(true);
 
     if (textareaRef.current) {
       textareaRef.current.style.height = 'auto';
     }
 
-    submitToMicroservice({
-      formType: 'livechat_msg',
-      formTitle: `Mensagem Chat: ${userText.slice(0, 32)}`,
-      data: {
-        mensagem: userText,
-      },
-      source: window.location.href,
-    }).catch(() => {});
-
-    setTimeout(() => {
-      setIsTyping(false);
-      const reply = getSmartReply(userText);
-      const botMsg: Message = {
-        id: (Date.now() + 1).toString(),
-        sender: 'bot',
-        text: reply,
-        time: formatTime(new Date()),
-      };
-      setMessages((prev) => [...prev, botMsg]);
-      playNotificationSound();
-
-      if (!open || minimized) {
-        setUnreadCount((prev) => prev + 1);
+    try {
+      const res = await fetch(API_ENDPOINTS.livechatMessages, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          sessionId,
+          message: userText,
+          source: window.location.href,
+        }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (typeof json.hasOnlineOperator === 'boolean') {
+        setHasOnlineOperator(json.hasOnlineOperator);
       }
-    }, 650);
+      if (res.ok && Array.isArray(json.messages)) {
+        const mapped: Message[] = json.messages.map(
+          (m: { id: string; sender: 'user' | 'bot' | 'agent'; text: string; timestamp?: string }) => {
+            knownRemoteIdsRef.current.add(m.id);
+            return {
+              id: m.id,
+              sender: m.sender === 'user' ? 'user' : m.sender === 'agent' ? 'agent' : 'bot',
+              text: m.text,
+              time: formatTime(m.timestamp ? new Date(m.timestamp) : new Date()),
+            };
+          }
+        );
+        setMessages([
+          {
+            id: 'welcome',
+            sender: 'bot',
+            text: 'Olá! Seja bem-vindo à JOGIMIL Tecnologias em Luanda.\n\nComo podemos apoiar o seu projeto de software ou consultoria?',
+            time: formatTime(new Date()),
+          },
+          ...mapped,
+        ]);
+        if (json.autoReply) {
+          playNotificationSound();
+        }
+      }
+    } catch {
+      // mantém a mensagem visível para o utilizador
+    } finally {
+      setSending(false);
+    }
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
@@ -175,6 +267,15 @@ export function LiveChat() {
   };
 
   const resetChat = () => {
+    const nextSid = `lc_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+    try {
+      sessionStorage.setItem('jm_livechat_session', nextSid);
+    } catch {
+      // ignore
+    }
+    knownRemoteIdsRef.current = new Set();
+    setSessionId(nextSid);
+    setHasSentAny(false);
     setMessages([
       {
         id: 'welcome',
@@ -257,32 +358,36 @@ export function LiveChat() {
           aria-label="Atendimento JOGIMIL"
           className={`fixed z-50 flex flex-col overflow-hidden bg-white text-slate-900 border-2 border-sky-500/45 ring-1 ring-white/90 transition-all duration-200 ${
             minimized
-              ? 'bottom-8 right-5 sm:bottom-8 sm:right-8 h-14 w-[calc(100vw-2.5rem)] sm:w-[360px] rounded-2xl shadow-[0_18px_42px_-12px_rgba(0,102,255,0.45),0_4px_0_rgba(0,102,255,0.25)] flex items-center justify-between px-4'
-              : 'inset-0 sm:inset-auto sm:bottom-28 sm:right-8 sm:w-[395px] sm:h-[550px] sm:max-h-[calc(100dvh-9rem)] sm:rounded-2xl rounded-none shadow-[0_28px_72px_-14px_rgba(0,102,255,0.45),0_10px_28px_-10px_rgba(15,23,42,0.3),0_5px_0_rgba(0,102,255,0.22)]'
+              ? 'bottom-5 right-4 sm:bottom-6 sm:right-6 h-14 w-[min(340px,calc(100vw-2rem))] rounded-2xl shadow-[0_18px_42px_-12px_rgba(0,102,255,0.45),0_4px_0_rgba(0,102,255,0.25)] flex items-center justify-between px-4'
+              : 'top-[4.75rem] bottom-3 left-3 right-3 rounded-2xl sm:top-auto sm:left-auto sm:bottom-24 sm:right-6 sm:w-[385px] sm:max-w-[calc(100vw-3rem)] sm:h-[min(520px,calc(100dvh-8.5rem))] shadow-[0_28px_72px_-14px_rgba(0,102,255,0.45),0_10px_28px_-10px_rgba(15,23,42,0.3),0_5px_0_rgba(0,102,255,0.22)]'
           }`}
         >
           {/* Cabeçalho 3D em Azul & Branco de Alto Contraste */}
-          <div
-            className="flex items-center justify-between px-4 py-3.5 select-none border-b border-sky-400/40 bg-gradient-to-r from-[#0052cc] via-[#0066FF] to-sky-500 text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.45)] shrink-0"
-            style={{
-              paddingTop: 'max(0.75rem, env(safe-area-inset-top, 0px))',
-            }}
-          >
-            <div className="flex items-center gap-3">
-              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white p-1.5 shadow-[0_4px_12px_rgba(0,0,0,0.22),inset_0_1px_0_rgba(255,255,255,1)] border border-white/80">
+          <div className="flex items-center justify-between px-4 py-3 select-none border-b border-sky-400/40 bg-gradient-to-r from-[#0052cc] via-[#0066FF] to-sky-500 text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.45)] shrink-0">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white p-1.5 shadow-[0_4px_12px_rgba(0,0,0,0.22),inset_0_1px_0_rgba(255,255,255,1)] border border-white/80">
                 <img src="/logo-mark.png" alt="JOGIMIL" className="h-full w-full object-contain" />
               </div>
-              <div>
+              <div className="min-w-0">
                 <div className="flex items-center gap-1.5">
-                  <p className="text-xs sm:text-sm font-display font-bold tracking-tight leading-tight text-white">
+                  <p className="text-xs sm:text-sm font-display font-bold tracking-tight leading-tight text-white truncate">
                     JOGIMIL Tecnologias
                   </p>
                   <span className="px-1.5 py-0.2 text-[9px] font-mono font-semibold rounded-none bg-white/20 text-white border border-white/30">
                     AO
                   </span>
                 </div>
-                <p className="text-[11px] mt-0.5 text-sky-100">
-                  Consultoria & Engenharia de Software · Luanda
+                <p className="text-[11px] mt-0.5 text-sky-100 flex items-center gap-1.5 truncate">
+                  <span
+                    className={`inline-block h-2 w-2 rounded-full shrink-0 ${
+                      hasOnlineOperator ? 'bg-emerald-300 shadow-[0_0_6px_#6ee7b7]' : 'bg-sky-200/70'
+                    }`}
+                  />
+                  {hasOnlineOperator
+                    ? 'Equipa online · Atendimento direto'
+                    : hasOnlineOperator === false
+                    ? 'Equipa offline · Deixe a sua mensagem'
+                    : 'Atendimento Oficial · Luanda'}
                 </p>
               </div>
             </div>
@@ -345,7 +450,7 @@ export function LiveChat() {
                   </div>
                 ))}
 
-                {isTyping && (
+                {sending && (
                   <div className="flex items-center gap-1.5 rounded-2xl px-3.5 py-2.5 w-fit bg-white text-[#0066FF] border border-sky-200 shadow-sm">
                     <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-current" />
                     <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-current [animation-delay:0.18s]" />

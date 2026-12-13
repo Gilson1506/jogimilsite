@@ -237,6 +237,7 @@ export interface Product {
   icon: string;
   image: string;
   pdfUrl?: string;
+  websiteUrl?: string;
   priceStarting: string;
   starterPriceValue?: string;
   starterPeriod?: string;
@@ -265,6 +266,7 @@ export const PRODUCTS: Product[] = [
     icon: 'pos',
     image: '/products/soba-gest-logo.png',
     pdfUrl: '/docs/Soba_Gest_Apresentacao.pdf',
+    websiteUrl: 'https://sobagest.it.ao',
     priceStarting: '9.999 Kz / mês',
     starterPriceValue: '9.999 Kz',
     starterPeriod: '/mês (Plano Starter)',
